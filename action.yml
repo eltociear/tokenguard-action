@@ -1,0 +1,37 @@
+name: 'tokenguard'
+description: 'Crypto/DeFi price monitoring and market intelligence in your CI pipeline'
+author: 'eltociear'
+branding:
+  icon: 'trending-up'
+  color: 'yellow'
+inputs:
+  token:
+    description: 'Crypto token to check (e.g. bitcoin, ethereum, solana)'
+    required: false
+    default: 'bitcoin'
+  symbols:
+    description: 'Stock symbols (e.g. AAPL,NVDA,MSFT)'
+    required: false
+    default: 'AAPL,NVDA'
+outputs:
+  price:
+    description: 'Current token price in USD'
+  change_24h:
+    description: '24h price change percentage'
+  fear_greed:
+    description: 'Crypto Fear & Greed index value (0-100)'
+runs:
+  using: 'composite'
+  steps:
+    - name: Check crypto price
+      shell: bash
+      run: |
+        RESPONSE=$(curl -sf "https://api.coingecko.com/api/v3/simple/price?ids=${{ inputs.token }}&vs_currencies=usd&include_24hr_change=true" || echo '{}')
+        TOKEN_KEY=$(echo "${{ inputs.token }}" | tr '[:upper:]' '[:lower:]')
+        PRICE=$(echo "$RESPONSE" | python3 -c "import json,sys; d=json.load(sys.stdin); k=list(d.keys())[0] if d else 'x'; print(d.get(k,{}).get('usd','N/A'))" 2>/dev/null || echo "N/A")
+        CHANGE=$(echo "$RESPONSE" | python3 -c "import json,sys; d=json.load(sys.stdin); k=list(d.keys())[0] if d else 'x'; print(round(d.get(k,{}).get('usd_24h_change',0),2))" 2>/dev/null || echo "0")
+        FG=$(curl -sf "https://api.alternative.me/fng/?limit=1" 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['data'][0]['value'])" 2>/dev/null || echo "N/A")
+        echo "price=$PRICE" >> "$GITHUB_OUTPUT"
+        echo "change_24h=$CHANGE" >> "$GITHUB_OUTPUT"
+        echo "fear_greed=$FG" >> "$GITHUB_OUTPUT"
+        echo "::notice title=tokenguard::${{ inputs.token }}: \$$PRICE (${CHANGE}% 24h) | Fear&Greed: $FG"
